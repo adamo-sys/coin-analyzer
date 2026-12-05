@@ -170,6 +170,18 @@ Stage 11 does not authorize:
 
 Any move to more candidates, real concurrency, or multiple specialist domains requires a separate architecture decision and new reliability evidence.
 
+### Stage 12 prospective boundary
+
+The [Stage 12 contract](STAGE_12_CONTROLLED_RECURSIVE_LEARNING_CONTRACT.md),
+only upon its explicit adoption, defines a separate campaign layer that may
+connect successive independently admitted and owner-authorized experiments
+only after its applicable qualification and operational authorization gates.
+The exclusion on repeated self-improvement loops remains binding within Stage 11
+itself. The fixed two-role, single-shot, isolation, review and promotion rules
+remain unchanged. No learned routing, additional candidates, retries, synthesis
+or other expansion is authorized. Adoption alone authorizes no experiment, and
+SEC-003 remains unchanged.
+
 ## Promotion boundary
 
 The strongest machine-side outcome remains one or more viable candidates presented for human review.
