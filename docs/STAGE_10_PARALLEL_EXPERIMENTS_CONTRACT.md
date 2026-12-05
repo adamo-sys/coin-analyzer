@@ -184,6 +184,18 @@ This contract does not authorize:
 
 Any future move beyond a fixed bounded candidate experiment requires a separate architecture decision and new evidence gate.
 
+### Stage 12 prospective boundary
+
+The [Stage 12 contract](STAGE_12_CONTROLLED_RECURSIVE_LEARNING_CONTRACT.md),
+only upon its explicit adoption, defines a separate campaign layer that may
+connect successive independently admitted and owner-authorized experiments
+only after its applicable qualification and operational authorization gates.
+The exclusions on recursive or repeated remediation remain binding within
+Stage 10 itself. No existing experiment gains retry, target reselection,
+additional candidate, synthesis, execution or promotion authority. All other
+Stage 10 controls and reliability predicates remain unchanged. Adoption alone
+authorizes no experiment, and SEC-003 remains unchanged.
+
 ## Promotion boundary
 
 The strongest Stage 10 outcome is evidence that one or more candidates are viable for human review.

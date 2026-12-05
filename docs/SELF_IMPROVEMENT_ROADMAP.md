@@ -156,6 +156,29 @@ tests. The 2026-09-08 audit reran the reviewer and specialized-role suites:
 24 pytest cases passed. This completes the frozen two-strategy runtime only;
 none of the prohibited authority or broader autonomy above is authorized.
 
+### 12. Controlled Recursive Learning and Experiment Lineage — PROPOSED
+
+Proposed architecture: [Stage 12 contract](STAGE_12_CONTROLLED_RECURSIVE_LEARNING_CONTRACT.md).
+This entry records a proposal only until the contract's explicit adoption gates
+are satisfied. Architectural adoption does not authorize implementation or use.
+
+- Phase A: separately authorized advisory learning from eligible verified evidence.
+- Phase B: individually authorized single-generation experiments after applicable
+  enforcement, accounting, integrity, evaluation and safe-stop qualification.
+- Phase C: separately authorized multi-generation campaigns after Phase B and
+  cumulative evaluation, statistical continuation and lineage qualification.
+
+The Stage 11 prohibition on repeated remediation cycles remains binding within
+Stage 11. The only proposed exception is a separate Stage 12 campaign connecting
+successive independently admitted, owner-authorized experiments after adoption
+and applicable qualification. No Stage 9–11 runtime authority, completed-stage
+record, existing reliability gate or promotion boundary is changed.
+
+First source-level design deliverable after adoption: the RC-05 stop-condition
+mapping, under separate authority. All applicable SEC-003 restrictions and
+accounting limits remain unchanged. No implementation or operational authority
+follows from this roadmap entry.
+
 ## Future research notes
 
 - **Soup (`soup-cli`)** — revisit as a possible offline fine-tuning/post-training backend once Coin Analyzer has enough high-quality confirmed training evidence. This is a future candidate, not a current dependency or implementation commitment.
