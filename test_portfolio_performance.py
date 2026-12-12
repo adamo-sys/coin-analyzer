@@ -105,6 +105,46 @@ class TestPortfolioPerformance(unittest.TestCase):
         self.assertTrue(any("Newfoundland" in name for name in names))
         self.assertTrue(report.nearest_completions or report.neglected_series)
 
+    def test_invalid_estimates_do_not_change_totals_or_remove_holdings(self):
+        invalid = (None, "", 0, -1, True, float("nan"), float("inf"), float("-inf"), "$1,200.00")
+        rows = [
+            item(str(i), "Newfoundland", "1 cent", str(1900 + i), estimate=value)
+            for i, value in enumerate(invalid)
+        ]
+        for include_valid in (False, True):
+            with self.subTest(include_valid=include_valid):
+                records = list(rows)
+                if include_valid:
+                    records.append(item("valid", "Newfoundland", "1 cent", "1910", estimate="12.34", quantity=2))
+                before = [row.to_dict() for row in records]
+                engine = PortfolioPerformanceEngine(records, snapshot_manager=self.snapshot_manager)
+                summary = engine.portfolio_financial_summary()
+                growth = engine.collection_growth_report()
+                budget = engine.budget_allocation_report()
+                expected = Decimal("24.68") if include_valid else Decimal("0")
+                self.assertEqual(expected, summary.approximate_estimated_cad_value)
+                self.assertEqual(float(expected), growth.estimated_collection_value)
+                self.assertEqual(float(expected), budget.category_estimated_values["Newfoundland"])
+                self.assertEqual(len(records), growth.collection_size)
+                self.assertEqual(len(rows) + (2 if include_valid else 0), budget.category_counts["Newfoundland"])
+                self.assertEqual(before, [row.to_dict() for row in records])
+                self.assertFalse(os.path.exists(self.snapshot_path))
+
+    def test_deserialized_estimates_round_once_per_report_total(self):
+        records = [
+            CoinItem.from_dict(item(str(i), "Newfoundland", "1 cent", str(1900 + i),
+                                    estimate=value, quantity=quantity, notes="ICCS").to_dict())
+            for i, (value, quantity) in enumerate((("1.004", 3), ("0.004", 1), ("-5", 2)))
+        ]
+        engine = PortfolioPerformanceEngine(records, snapshot_manager=self.snapshot_manager)
+        summary = engine.portfolio_financial_summary()
+        self.assertEqual(Decimal("3.016"), summary.approximate_estimated_cad_value)
+        self.assertEqual(3.02, engine.collection_growth_report().estimated_collection_value)
+        budget = engine.budget_allocation_report()
+        for category in ("Newfoundland", "Slabs"):
+            self.assertEqual(6, budget.category_counts[category])
+            self.assertEqual(3.02, budget.category_estimated_values[category])
+
     def test_budget_allocation(self):
         report = self.engine().budget_allocation_report()
         self.assertGreaterEqual(report.category_counts["Newfoundland"], 2)

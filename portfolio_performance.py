@@ -64,6 +64,12 @@ def _legacy_estimate_decimal(value: Any) -> Optional[Decimal]:
     return estimate
 
 
+def _holding_value(item: Any, quantity: int) -> Decimal:
+    """Exclude unusable estimates from totals without dropping the holding."""
+    estimate = _legacy_estimate_decimal(getattr(item, "estimate_cad", None))
+    return estimate * quantity if estimate is not None else Decimal("0")
+
+
 def _acquisition_cost_decimal(value: Any) -> Optional[Decimal]:
     """Normalize an already validated acquisition total without losing zero."""
     if value is None or isinstance(value, bool):
@@ -743,16 +749,17 @@ class PortfolioPerformanceEngine:
             "Duplicates": len(self.intelligence.detect_duplicates()),
             "Other": 0,
         }
-        values = {key: 0.0 for key in counts}
+        values = {key: Decimal("0") for key in counts}
         for item in self.items:
             categories = self._item_categories(item)
             if not categories:
                 categories = ["Other"]
-            value = _money(getattr(item, "estimate_cad", 0)) * _quantity(item)
+            quantity = _quantity(item)
+            value = _holding_value(item, quantity)
             for category in categories:
-                counts[category] = counts.get(category, 0) + _quantity(item)
-                values[category] = round(values.get(category, 0.0) + value, 2)
-        return BudgetAllocationReport(counts, values)
+                counts[category] = counts.get(category, 0) + quantity
+                values[category] = values.get(category, Decimal("0")) + value
+        return BudgetAllocationReport(counts, {key: float(f"{total:.2f}") for key, total in values.items()})
 
     def collection_health_score(
         self,
@@ -796,7 +803,8 @@ class PortfolioPerformanceEngine:
         return CollectionHealthScore(score=max(0, min(100, score)), category_scores=categories, explanation=explanation)
 
     def _estimated_collection_value(self) -> float:
-        return round(sum(_money(getattr(item, "estimate_cad", 0)) * _quantity(item) for item in self.items), 2)
+        total = sum((_holding_value(item, _quantity(item)) for item in self.items), Decimal("0"))
+        return float(f"{total:.2f}")
 
     def _silver_count(self) -> int:
         return sum(_quantity(item) for item in self.items if self._is_silver(item))
