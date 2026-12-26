@@ -6,6 +6,12 @@ Coin Analyzer is a local-first Python desktop application for managing a coin an
 
 The project combines practical collector workflows with disciplined software engineering: deterministic analytics, backward-compatible JSON persistence, optional cloud AI, and explicit privacy boundaries.
 
+## Current capability and qualification status
+
+Manual-first collection entry, editing, search and persistence are implemented in source; recognition and cloud AI are optional. The Windows setup instructions below describe the source-supported workflow, not proof of successful setup on every host. The current manual-first Windows MVP candidate remains blocked pending dependency and runtime qualification.
+
+In the frozen [Recognition30 v2 grounded baseline](https://github.com/adamo-sys/coin-analyzer/blob/2ea1917ab702809b4e2961c55bf9507297e7257e/docs/recognition30-v2-baseline-closeout.md), 1 of 30 specimens was fully identified correctly, 29 abstained, and none received an unsafe wrong identification. The correct candidate appeared in the top 10 for 11 of 30 specimens (Recall@10: 36.7%). This conservative, oracle-catalogue benchmark is not a production accuracy or safety guarantee; recognition remains advisory and collector confirmation is required.
+
 ## See it in action
 
 | Main application | Portfolio Analytics |
