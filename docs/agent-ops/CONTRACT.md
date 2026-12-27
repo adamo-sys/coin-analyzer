@@ -1247,3 +1247,15 @@ SEC003-SINGLE-VM-ADMISSION-01/S1 is approved separately as a documentation-only 
 The 36,000-machine-second ceiling, historical consumption and uncertainty, counters and exhausted/non-reusable allowances remain unchanged. S1’s 7,200-machine-second envelope remains proposed and unallocated; no headroom is certified.
 
 This decision authorizes no implementation, provisioning, acquisition, installation, execution, qualification, spending, evidence transfer or repository/publication action. SEC-003 OPEN; Stage 1B NO-GO; R2 UNCHANGED; Pillow 12.3.0 UNQUALIFIED pending independent security/advisory reassessment; Pillow 13.0.0 UNQUALIFIED; Tier 1 pilot HOLD / NOT AUTHORIZED.
+
+## Canadian Phase 1A — single-use attended-deadline exception
+
+I approve prospective adoption, through existing applicable policy change control and binding independent SENTINEL acceptance, of a single-use exception to the equal-or-stronger externally enforced deadline requirement for the exact revision 105 Canadian Phase 1A trusted-code validator workload only.
+
+Permit the existing attended, non-elevated owner-operated procedure with independent Task Manager PID/command-line observation, a termination-request target of 25 seconds and observed-cessation target of 30 seconds. A missed target, ambiguous process identity or unconfirmed cessation fails the attempt without retry. This is expressly not hard externally enforced termination or general runtime admission.
+
+Preserve exact driver/input/runtime identities, read-only handle protection, offline conditions, the retained advisory and trusted-code credential-risk acceptance, sanitized result and cessation receipt, single-use expiry and independent acceptance. No private collection mutation, automated agent execution, new dependency or other workload is included.
+
+Record and independently confirm effective adoption using the existing governing authority, not a new governance document. If normal repository change control is required, identify the exact amendment and obtain the separately required owner authorization before modifying anything. Do not place or execute files until separately authorized after binding PASS. No other hold, policy or permission changes. C$0.
+
+Scope binding: [AXIOM strategic review](https://chatgpt.com/space/page_d635b1b2596481918d0340656a3ca11b), revisions 105 and 108; CPython 3.12.10 AMD64 executable SHA-256 `4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a`; driver `bf0dc34143cad109690e7cbfd8b2939735ce5796d618029c88a2fada10159826`; candidate `4d3f183263665d8b0f27e5cb458fc131707de54ea7daee767e4a4a21b2a8810c`; validator `9962d1f02be7547e01935d1bd8c15ac98709c76f907fc3d4e414f70ea999158e`; schema `d08398fb07503717b81eb0382e9d7cafb9eba68c9dc307e26713e991340f9977` (SHA-256). The existing single-use risk acceptance expires upon the first attempted invocation or December 29, 2026 at 05:00 UTC, whichever occurs first. These identifiers restate the retained scope and expiry; they confer no additional authority.
