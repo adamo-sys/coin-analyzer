@@ -16,7 +16,7 @@ jobs:
     env:
       APPROVED_IMAGE_VERSION: '20261129.29.1'
       APPROVED_PYTHON_MINIMAL_VERSION: '3.12.3-1ubuntu0.17'
-      APPROVED_EXPIRY_EPOCH: '1798779600'
+      APPROVED_EXPIRY_EPOCH: '1798846200'
     defaults:
       run:
         shell: bash
@@ -3158,30 +3158,42 @@ jobs:
           
           # Install before other wrapper imports; never evict or substitute a loaded module.
           if "ssl" in sys.modules or "_ssl" in sys.modules:
+              try:
+                  print("CA107_DIAGNOSTIC_V1 {\"schema\":\"CA107-E1-diagnostic-v1\",\"terminal_reason\":\"guard-rejected\",\"phase\":\"bootstrap\",\"first_guard\":\"tls-module-preloaded\",\"first_guard_phase\":\"bootstrap\",\"selected_count\":null,\"started_count\":0,\"tests_run_count\":0,\"stop_callback_count\":0,\"success_callback_count\":0,\"wrapper_exit\":1}", flush=True)
+              except BaseException:
+                  pass
               raise SystemExit("REJECTED: prohibited TLS module preloaded")
-          tls_exclusion_finder = OptionalTLSExclusionFinder()
-          sys.meta_path.insert(0, tls_exclusion_finder)
+          try:
+              tls_exclusion_finder = OptionalTLSExclusionFinder()
+              sys.meta_path.insert(0, tls_exclusion_finder)
           
-          import contextlib
-          import importlib
-          import importlib.machinery
-          import json
-          import pathlib
-          import re
-          import unittest
+              import contextlib
+              import importlib
+              import importlib.machinery
+              import json
+              import pathlib
+              import re
+              import unittest
           
-          SRC = pathlib.Path(sys.argv[1]).resolve()
-          STDLIB = pathlib.Path("/usr/lib/python3.12")
-          WRAPPER = pathlib.Path(__file__).resolve()
-          FILES = frozenset((SRC / p).resolve() for p in (
-              "coin_collection.py",
-              "legacy_portfolio_importer.py",
-              "collection_intelligence.py",
-              "test_collection_intelligence.py",
-              "issue_equivalence.py",
-              "atomic_json.py",
-              "collection_management/collection_mutation_repository.py",
-          ))
+              SRC = pathlib.Path(sys.argv[1]).resolve()
+              STDLIB = pathlib.Path("/usr/lib/python3.12")
+              WRAPPER = pathlib.Path(__file__).resolve()
+              FILES = frozenset((SRC / p).resolve() for p in (
+                  "coin_collection.py",
+                  "legacy_portfolio_importer.py",
+                  "collection_intelligence.py",
+                  "test_collection_intelligence.py",
+                  "issue_equivalence.py",
+                  "atomic_json.py",
+                  "collection_management/collection_mutation_repository.py",
+              ))
+          except BaseException:
+              try:
+                  print("CA107_DIAGNOSTIC_V1 {\"schema\":\"CA107-E1-diagnostic-v1\",\"terminal_reason\":\"unexpected-exception\",\"phase\":\"bootstrap\",\"first_guard\":null,\"first_guard_phase\":null,\"selected_count\":null,\"started_count\":0,\"tests_run_count\":0,\"stop_callback_count\":0,\"success_callback_count\":0,\"wrapper_exit\":1}", flush=True)
+              except BaseException:
+                  pass
+              raise SystemExit(1) from None
+          
           EXPECTED = (
               "test_collection_intelligence.TestCollectionIntelligenceEngine.test_analyze_by_country_counts_items",
               "test_collection_intelligence.TestCollectionIntelligenceEngine.test_completion_percentages",
@@ -3213,11 +3225,96 @@ jobs:
               "test_collection_intelligence.TestSameIssueReport.test_required_conflict_is_supported_different_issue",
               "test_collection_intelligence.TestSameIssueReport.test_source_enums_are_explicitly_mapped_and_fail_closed",
           )
+          # Diagnostic state is observation-only; no raw exception or test contents are emitted.
+          DIAGNOSTIC_GUARDS = frozenset((
+              "unknown-origin",
+              "unexpected-namespace",
+              "non-stdlib-import",
+              "third-party-import",
+              "tls-module-prohibited",
+              "unsafe-module-name",
+              "unsafe-origin",
+              "origin-evidence-limit",
+              "tls-finder-missing",
+              "tls-module-present",
+              "unexpected-main",
+              "prohibited-operation",
+              "output-limit",
+              "isolated-startup-required",
+              "interpreter-mismatch",
+              "unsupported-runtime",
+              "source-projection-mismatch",
+              "unexpected-optional-tls-closure",
+              "test-origin",
+              "test-identity",
+              "unexpected-test-id",
+          ))
+          DIAGNOSTIC_PHASES = frozenset((
+              "startup",
+              "pre-import-origin",
+              "test-module-import",
+              "tls-optional-closure",
+              "post-import-origin",
+              "test-origin",
+              "discovery",
+              "execution",
+              "post-test-output",
+              "post-test-origin",
+              "final-evidence",
+              "behavioral-receipt",
+          ))
+          DIAGNOSTIC_TERMINALS = frozenset((
+              "guard-rejected",
+              "unattributed-rejection",
+              "unexpected-exception",
+              "test-execution-incomplete",
+              "behavioral-result-rejected",
+              "guard-observed",
+              "unexpected-diagnostic-state",
+          ))
+          
+          diagnostic_phase = "startup"
+          first_guard = None
+          diagnostic_selected = None
+          diagnostic_result = None
+          diagnostic_terminal = None
+          
+          def safe_phase(value):
+              return value if type(value) is str and value in DIAGNOSTIC_PHASES else "unknown"
+          
+          def remember_guard(reason):
+              global first_guard
+              if first_guard is None:
+                  label = reason if type(reason) is str and reason in DIAGNOSTIC_GUARDS else "unknown-guard-id"
+                  first_guard = (label, safe_phase(diagnostic_phase))
+          
+          def bounded_count(value):
+              return value if type(value) is int and 0 <= value <= 512 else None
+          
+          def emit_diagnostic(reason, code):
+              result = diagnostic_result
+              record = {
+                  "schema": "CA107-E1-diagnostic-v1",
+                  "terminal_reason": reason if type(reason) is str and reason in DIAGNOSTIC_TERMINALS else "unexpected-diagnostic-state",
+                  "phase": safe_phase(diagnostic_phase),
+                  "first_guard": first_guard[0] if first_guard is not None else None,
+                  "first_guard_phase": first_guard[1] if first_guard is not None else None,
+                  "selected_count": bounded_count(diagnostic_selected),
+                  "started_count": bounded_count(len(result.started)) if result is not None else 0,
+                  "tests_run_count": bounded_count(result.testsRun) if result is not None else 0,
+                  "stop_callback_count": bounded_count(result.stopped_count) if result is not None else 0,
+                  "success_callback_count": bounded_count(len(result.passed)) if result is not None else 0,
+                  "wrapper_exit": code if type(code) is int and code in (0, 1) else None,
+              }
+              print("CA107_DIAGNOSTIC_V1 " + json.dumps(record, sort_keys=True, ensure_ascii=True,
+                                                      separators=(",", ":")), flush=True)
+          
           class Rejected(Exception):
               pass
           
           def require(ok, reason):
               if not ok:
+                  remember_guard(reason)
                   raise Rejected(reason)
           
           # The application may import only exact first-party files, this namespace,
@@ -3273,6 +3370,7 @@ jobs:
                   "os.fork", "os.forkpty", "ctypes.dlopen", "shutil.rmtree",
               ):
                   forbidden[:] = [1]
+                  remember_guard("prohibited-operation")
                   raise Rejected("prohibited-operation")
           
           class BoundedDiscard:
@@ -3290,12 +3388,16 @@ jobs:
                   super().__init__()
                   self.started = []
                   self.passed = []
+                  self.stopped_count = 0
               def startTest(self, test):
                   self.started.append(test.id())
                   super().startTest(test)
               def addSuccess(self, test):
                   self.passed.append(test.id())
                   super().addSuccess(test)
+              def stopTest(self, test):
+                  super().stopTest(test)
+                  self.stopped_count += 1
           
           def cases(suite):
               for item in suite:
@@ -3306,6 +3408,7 @@ jobs:
           
           forbidden = []
           def main():
+              global diagnostic_phase, diagnostic_selected, diagnostic_result, diagnostic_terminal
               require(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode,
                       "isolated-startup-required")
               require(pathlib.Path(sys.executable).resolve() == pathlib.Path("/usr/bin/python3.12"),
@@ -3318,26 +3421,38 @@ jobs:
                                   importlib.machinery.FrozenImporter,
                                   FirstPartyStdlibFinder()]
               sys.path_importer_cache.clear()
+              diagnostic_phase = "pre-import-origin"
               examine_modules()
               sys.addaudithook(audit)
               out, err = BoundedDiscard(), BoundedDiscard()
               with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                  diagnostic_phase = "test-module-import"
                   module = importlib.import_module("test_collection_intelligence")
                   # Confirm the expected optional-SSL fallback before test discovery.
+                  diagnostic_phase = "tls-optional-closure"
                   for tls_dependency in ("asyncio.base_events", "asyncio.sslproto", "asyncio.selector_events"):
                       tls_module = sys.modules.get(tls_dependency)
                       require(tls_module is not None and getattr(tls_module, "ssl", False) is None,
                               "unexpected-optional-tls-closure")
+                  diagnostic_phase = "post-import-origin"
                   examine_modules()
+                  diagnostic_phase = "test-origin"
                   require(pathlib.Path(module.__file__).resolve() == SRC / "test_collection_intelligence.py",
                           "test-origin")
+                  diagnostic_phase = "discovery"
                   suite = unittest.TestLoader().loadTestsFromModule(module)
                   selected = tuple(sorted(cases(suite)))
+                  diagnostic_selected = len(selected)
                   require(selected == EXPECTED and len(selected) == 29, "test-identity")
                   result = ReceiptResult()
+                  diagnostic_result = result
+                  diagnostic_phase = "execution"
                   suite.run(result)
+              diagnostic_phase = "post-test-output"
               require(out.count <= 16384 and err.count <= 16384, "output-limit")
+              diagnostic_phase = "post-test-origin"
               examine_modules()
+              diagnostic_phase = "final-evidence"
               # Only approved synthetic IDs, counts and relative-origin schema are emitted;
               # no raw diagnostics, environment dumps or test values.
               require(all(x in EXPECTED for x in result.started + result.passed), "unexpected-test-id")
@@ -3345,6 +3460,11 @@ jobs:
               passed = (tuple(sorted(result.passed)) == EXPECTED and result.wasSuccessful()
                         and not result.skipped and not result.expectedFailures
                         and not result.unexpectedSuccesses and not forbidden)
+              if not complete:
+                  diagnostic_terminal = "test-execution-incomplete"
+              elif not passed:
+                  diagnostic_terminal = "behavioral-result-rejected"
+              diagnostic_phase = "behavioral-receipt"
               print(json.dumps({
                   "schema": "CA107-E1-focused-behavior-v2",
                   "candidate_sha256": "468891b762ea75b63833b1daab2b010ff0af431d0484ef0872d046454ceb0a4a",
@@ -3366,13 +3486,23 @@ jobs:
           if __name__ == "__main__":
               try:
                   code = main()
-              except Rejected as failure:
+              except Rejected:
                   # Fixed internal labels only; never emit arbitrary exception contents.
-                  print("REJECTED: boundary or evidence predicate failed")
                   code = 1
+                  diagnostic_terminal = "guard-rejected" if first_guard is not None else "unattributed-rejection"
               except BaseException:
-                  print("REJECTED: incomplete evidence or unexpected exception")
                   code = 1
+                  diagnostic_terminal = "unexpected-exception"
+              if code != 0 or first_guard is not None:
+                  try:
+                      emit_diagnostic(diagnostic_terminal or "guard-observed", code)
+                  except BaseException:
+                      # A missing receipt grants no acceptance credit. Do not expose exceptions.
+                      code = 1
+                      try:
+                          print("REJECTED: diagnostic emission incomplete", flush=True)
+                      except BaseException:
+                          pass
               sys.exit(code)
           STDLIB_WRAPPER
           # Only an explicitly constructed environment reaches application Python.
