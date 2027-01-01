@@ -1,7 +1,7 @@
 # E1 EXPOSURE-REMOVAL SOURCE-ONLY CANDIDATE — NOT PUBLISHED, NOT AUTHORIZED TO EXECUTE.
 # Fill the UNBOUND values only through a separately accepted exact profile,
 # protected workflow publication and single-use owner invocation authorization.
-name: Collection Intelligence import-origin diagnostic (no product tests)
+name: Collection Intelligence focused synthetic verification (E1 exposure removal)
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
     env:
       APPROVED_IMAGE_VERSION: '20261129.29.1'
       APPROVED_PYTHON_MINIMAL_VERSION: '3.12.3-1ubuntu0.17'
-      APPROVED_EXPIRY_EPOCH: '1798849800'
+      APPROVED_EXPIRY_EPOCH: '1798866000'
     defaults:
       run:
         shell: bash
@@ -3136,7 +3136,7 @@ jobs:
           printf 'EXACT_SEVEN_SOURCE_POSTIMAGES_VERIFIED\n'
           cat "$scratch/post.sha256"
           (( $(date -u +%s) <= deadline ))
-      - name: Run bounded import-origin diagnostic (no product tests)
+      - name: Run exact 29 synthetic tests in isolated Python startup
         timeout-minutes: 3
         run: |
           set -euo pipefail
@@ -3278,8 +3278,6 @@ jobs:
           diagnostic_selected = None
           diagnostic_result = None
           diagnostic_terminal = None
-          origin_missing_spec = object()
-          origin_fault = None
           
           def safe_phase(value):
               return value if type(value) is str and value in DIAGNOSTIC_PHASES else "unknown"
@@ -3341,79 +3339,112 @@ jobs:
               return "stdlib:" + relative.as_posix()
           
           observed = set()
-          def retain_origin(name, spec):
-              require(name not in ("ssl", "_ssl"), "tls-module-prohibited")
-              require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", name) is not None, "unsafe-module-name")
-              origin = origin_of(spec)
+          typing_spec = None
+          typing_loader = None
+          typing_parent = None
+          typing_aliases_seen = {}
+          TYPING_ALIASES = {
+              "typing.io": ("io", ("IO", "TextIO", "BinaryIO")),
+              "typing.re": ("re", ("Pattern", "Match")),
+          }
+          
+          def retain_origin_evidence(name, origin):
               require(re.fullmatch(r"[A-Za-z0-9_./:()+ -]{1,240}", origin) is not None, "unsafe-origin")
               observed.add((name, origin))
               require(len(observed) <= 512, "origin-evidence-limit")
           
+          def retain_origin(name, spec):
+              require(name not in ("ssl", "_ssl"), "tls-module-prohibited")
+              require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", name) is not None, "unsafe-module-name")
+              origin = origin_of(spec)
+              retain_origin_evidence(name, origin)
+          
+          def retain_typing_alias(name, alias):
+              global typing_parent
+              # These are CPython 3.12 compatibility classes, not imported modules.
+              # No specification is synthesized or assigned to either registry entry.
+              require(type(name) is str and name in TYPING_ALIASES and
+                      sys.modules.get(name) is alias, "unknown-origin")
+              short, members = TYPING_ALIASES[name]
+              parent = sys.modules.get("typing")
+              require(type(parent) is type(sys) and
+                      (typing_parent is None or parent is typing_parent), "unknown-origin")
+              pd = vars(parent)
+              spec = pd.get("__spec__")
+              require(spec is typing_spec and type(spec) is importlib.machinery.ModuleSpec,
+                      "unknown-origin")
+              expected_path = str(STDLIB / "typing.py")
+              loader = spec.loader
+              require(type(spec.name) is str and spec.name == "typing" and
+                      type(spec.origin) is str and spec.origin == expected_path and
+                      spec.submodule_search_locations is None and spec.has_location is True and
+                      loader is typing_loader and type(loader) is importlib.machinery.SourceFileLoader and
+                      type(loader.name) is str and loader.name == "typing" and
+                      type(loader.path) is str and loader.path == expected_path and
+                      pd.get("__loader__") is loader and
+                      type(pd.get("__file__")) is str and pd["__file__"] == expected_path and
+                      ("typing", "stdlib:typing.py") in observed and
+                      origin_of(spec) == "stdlib:typing.py", "unknown-origin")
+              meta = pd.get("_DeprecatedType")
+              require(type(meta) is type and type(alias) is meta and pd.get(short) is alias,
+                      "unknown-origin")
+              md = type.__getattribute__(meta, "__dict__")
+              mb = type.__getattribute__(meta, "__bases__")
+              ad = type.__getattribute__(alias, "__dict__")
+              ab = type.__getattribute__(alias, "__bases__")
+              require(len(mb) == 1 and mb[0] is type and len(ab) == 1 and ab[0] is object and
+                      type(md.get("__module__")) is str and md["__module__"] == "typing" and
+                      type.__getattribute__(meta, "__name__") == "_DeprecatedType" and
+                      type(ad.get("__module__")) is str and ad["__module__"] == "typing" and
+                      type.__getattribute__(alias, "__name__") == name and
+                      type.__getattribute__(alias, "__qualname__") == short and
+                      "__spec__" not in ad and "__spec__" not in md, "unknown-origin")
+              try:
+                  type.__getattribute__(alias, "__spec__")
+              except AttributeError:
+                  pass
+              else:
+                  require(False, "unknown-origin")
+              missing = object()
+              require(getattr(alias, "__spec__", missing) is missing, "unknown-origin")
+              exported = ad.get("__all__")
+              require(type(exported) is list and all(type(x) is str for x in exported) and
+                      tuple(exported) == members and
+                      all(k in ad and k in pd and ad[k] is pd[k] for k in members), "unknown-origin")
+              previous = typing_aliases_seen.get(name)
+              require(previous is None or (previous[0] is alias and previous[1] is meta and
+                      all(ad[k] is v for k, v in zip(members, previous[2]))), "unknown-origin")
+              typing_parent = parent
+              typing_aliases_seen[name] = (alias, meta, tuple(ad[k] for k in members))
+              # Evidence is an explicitly distinguished registry alias of the verified parent.
+              retain_origin_evidence(name, "stdlib:typing.py (registry-alias)")
+          
           class FirstPartyStdlibFinder:
               def find_spec(self, fullname, path=None, target=None):
+                  global typing_spec, typing_loader
                   spec = importlib.machinery.PathFinder.find_spec(fullname, path, target)
                   if spec is not None:
                       retain_origin(fullname, spec)
+                      if fullname == "typing":
+                          require(typing_spec is None and origin_of(spec) == "stdlib:typing.py",
+                                  "unknown-origin")
+                          typing_spec = spec
+                          typing_loader = spec.loader
                   return spec
-          
-          def remember_origin_fault(name, module, spec_state):
-              global origin_fault
-              if origin_fault is not None:
-                  return
-              label = "OTHER"
-              if type(name) is str and name in ("typing.io", "typing.re"):
-                  label = name
-              parent = sys.modules.get("typing")
-              parent_exact = type(parent) is type(sys)
-              parent_dict = parent.__dict__ if parent_exact else None
-              if type(parent_dict) is not dict:
-                  parent_dict = None
-              alias_match = False
-              metaclass_match = False
-              sibling_alias_match = False
-              sibling_metaclass_match = False
-              if label != "OTHER" and parent_dict is not None:
-                  key = "io" if label == "typing.io" else "re"
-                  sibling_key = "re" if key == "io" else "io"
-                  sibling = sys.modules.get("typing." + sibling_key)
-                  metaclass = parent_dict.get("_DeprecatedType")
-                  alias_match = parent_dict.get(key) is module
-                  metaclass_match = type(module) is metaclass
-                  sibling_alias_match = sibling is not None and parent_dict.get(sibling_key) is sibling
-                  sibling_metaclass_match = sibling_alias_match and type(sibling) is metaclass
-              origin_fault = {
-                  "schema": "CA107-origin-fault-v1",
-                  "candidate": label,
-                  "spec_state": spec_state,
-                  "object_is_exact_module": type(module) is type(sys),
-                  "parent_is_exact_module": parent_exact,
-                  "registry_alias_identity": alias_match,
-                  "typing_metaclass_identity": metaclass_match,
-                  "sibling_alias_identity": sibling_alias_match,
-                  "sibling_metaclass_identity": sibling_metaclass_match,
-                  "parent_origin_seen": ("typing", "stdlib:typing.py") in observed,
-                  "first_guard": "unknown-origin",
-                  "phase": safe_phase(diagnostic_phase),
-              }
           
           def examine_modules():
               require(sys.meta_path and sys.meta_path[0] is tls_exclusion_finder, "tls-finder-missing")
               require("ssl" not in sys.modules and "_ssl" not in sys.modules, "tls-module-present")
+              for name, previous in typing_aliases_seen.items():
+                  require(sys.modules.get(name) is previous[0], "unknown-origin")
               for name, module in tuple(sys.modules.items()):
+                  require(type(name) is str, "unsafe-module-name")
                   if name == "__main__":
                       require(pathlib.Path(module.__file__).resolve() == WRAPPER, "unexpected-main")
+                  elif name in TYPING_ALIASES:
+                      retain_typing_alias(name, module)
                   elif module is not None:
-                      spec = getattr(module, "__spec__", origin_missing_spec)
-                      try:
-                          retain_origin(name, None if spec is origin_missing_spec else spec)
-                      except Rejected:
-                          if (first_guard == ("unknown-origin", diagnostic_phase) and
-                                  (spec is origin_missing_spec or spec is None)):
-                              try:
-                                  remember_origin_fault(name, module, "missing" if spec is origin_missing_spec else "explicit-none")
-                              except BaseException:
-                                  pass  # Observational failure cannot suppress the existing rejection.
-                          raise
+                      retain_origin(name, getattr(module, "__spec__", None))
           
           def audit(event, args):
               # Defense in depth for the reviewed Python code, not OS-level egress isolation.
@@ -3488,9 +3519,6 @@ jobs:
                               "unexpected-optional-tls-closure")
                   diagnostic_phase = "post-import-origin"
                   examine_modules()
-                  # This separately scoped probe never reaches test discovery, even if origin checks pass.
-                  diagnostic_terminal = "guard-observed" if first_guard is not None else "unexpected-diagnostic-state"
-                  return 1
                   diagnostic_phase = "test-origin"
                   require(pathlib.Path(module.__file__).resolve() == SRC / "test_collection_intelligence.py",
                           "test-origin")
@@ -3551,14 +3579,6 @@ jobs:
               if code != 0 or first_guard is not None:
                   try:
                       emit_diagnostic(diagnostic_terminal or "guard-observed", code)
-                      if (origin_fault is not None and first_guard is not None and
-                              first_guard[0] == "unknown-origin" and
-                              first_guard[1] == origin_fault["phase"]):
-                          line = "CA107_ORIGIN_FAULT_V1 " + json.dumps(origin_fault, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
-                          if len(line.encode("ascii")) + 1 <= 512:
-                              print(line, flush=True)
-                          else:
-                              print("REJECTED: origin diagnostic emission incomplete", flush=True)
                   except BaseException:
                       # A missing receipt grants no acceptance credit. Do not expose exceptions.
                       code = 1
