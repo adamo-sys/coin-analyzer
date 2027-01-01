@@ -1,7 +1,7 @@
 # E1 EXPOSURE-REMOVAL SOURCE-ONLY CANDIDATE — NOT PUBLISHED, NOT AUTHORIZED TO EXECUTE.
 # Fill the UNBOUND values only through a separately accepted exact profile,
 # protected workflow publication and single-use owner invocation authorization.
-name: Collection Intelligence focused synthetic verification (E1 exposure removal)
+name: Collection Intelligence import-origin diagnostic (no product tests)
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
     env:
       APPROVED_IMAGE_VERSION: '20261129.29.1'
       APPROVED_PYTHON_MINIMAL_VERSION: '3.12.3-1ubuntu0.17'
-      APPROVED_EXPIRY_EPOCH: '1798846200'
+      APPROVED_EXPIRY_EPOCH: '1798849800'
     defaults:
       run:
         shell: bash
@@ -3136,7 +3136,7 @@ jobs:
           printf 'EXACT_SEVEN_SOURCE_POSTIMAGES_VERIFIED\n'
           cat "$scratch/post.sha256"
           (( $(date -u +%s) <= deadline ))
-      - name: Run exact 29 synthetic tests in isolated Python startup
+      - name: Run bounded import-origin diagnostic (no product tests)
         timeout-minutes: 3
         run: |
           set -euo pipefail
@@ -3278,6 +3278,8 @@ jobs:
           diagnostic_selected = None
           diagnostic_result = None
           diagnostic_terminal = None
+          origin_missing_spec = object()
+          origin_fault = None
           
           def safe_phase(value):
               return value if type(value) is str and value in DIAGNOSTIC_PHASES else "unknown"
@@ -3354,6 +3356,46 @@ jobs:
                       retain_origin(fullname, spec)
                   return spec
           
+          def remember_origin_fault(name, module, spec_state):
+              global origin_fault
+              if origin_fault is not None:
+                  return
+              label = "OTHER"
+              if type(name) is str and name in ("typing.io", "typing.re"):
+                  label = name
+              parent = sys.modules.get("typing")
+              parent_exact = type(parent) is type(sys)
+              parent_dict = parent.__dict__ if parent_exact else None
+              if type(parent_dict) is not dict:
+                  parent_dict = None
+              alias_match = False
+              metaclass_match = False
+              sibling_alias_match = False
+              sibling_metaclass_match = False
+              if label != "OTHER" and parent_dict is not None:
+                  key = "io" if label == "typing.io" else "re"
+                  sibling_key = "re" if key == "io" else "io"
+                  sibling = sys.modules.get("typing." + sibling_key)
+                  metaclass = parent_dict.get("_DeprecatedType")
+                  alias_match = parent_dict.get(key) is module
+                  metaclass_match = type(module) is metaclass
+                  sibling_alias_match = sibling is not None and parent_dict.get(sibling_key) is sibling
+                  sibling_metaclass_match = sibling_alias_match and type(sibling) is metaclass
+              origin_fault = {
+                  "schema": "CA107-origin-fault-v1",
+                  "candidate": label,
+                  "spec_state": spec_state,
+                  "object_is_exact_module": type(module) is type(sys),
+                  "parent_is_exact_module": parent_exact,
+                  "registry_alias_identity": alias_match,
+                  "typing_metaclass_identity": metaclass_match,
+                  "sibling_alias_identity": sibling_alias_match,
+                  "sibling_metaclass_identity": sibling_metaclass_match,
+                  "parent_origin_seen": ("typing", "stdlib:typing.py") in observed,
+                  "first_guard": "unknown-origin",
+                  "phase": safe_phase(diagnostic_phase),
+              }
+          
           def examine_modules():
               require(sys.meta_path and sys.meta_path[0] is tls_exclusion_finder, "tls-finder-missing")
               require("ssl" not in sys.modules and "_ssl" not in sys.modules, "tls-module-present")
@@ -3361,7 +3403,17 @@ jobs:
                   if name == "__main__":
                       require(pathlib.Path(module.__file__).resolve() == WRAPPER, "unexpected-main")
                   elif module is not None:
-                      retain_origin(name, getattr(module, "__spec__", None))
+                      spec = getattr(module, "__spec__", origin_missing_spec)
+                      try:
+                          retain_origin(name, None if spec is origin_missing_spec else spec)
+                      except Rejected:
+                          if (first_guard == ("unknown-origin", diagnostic_phase) and
+                                  (spec is origin_missing_spec or spec is None)):
+                              try:
+                                  remember_origin_fault(name, module, "missing" if spec is origin_missing_spec else "explicit-none")
+                              except BaseException:
+                                  pass  # Observational failure cannot suppress the existing rejection.
+                          raise
           
           def audit(event, args):
               # Defense in depth for the reviewed Python code, not OS-level egress isolation.
@@ -3436,6 +3488,9 @@ jobs:
                               "unexpected-optional-tls-closure")
                   diagnostic_phase = "post-import-origin"
                   examine_modules()
+                  # This separately scoped probe never reaches test discovery, even if origin checks pass.
+                  diagnostic_terminal = "guard-observed" if first_guard is not None else "unexpected-diagnostic-state"
+                  return 1
                   diagnostic_phase = "test-origin"
                   require(pathlib.Path(module.__file__).resolve() == SRC / "test_collection_intelligence.py",
                           "test-origin")
@@ -3496,6 +3551,14 @@ jobs:
               if code != 0 or first_guard is not None:
                   try:
                       emit_diagnostic(diagnostic_terminal or "guard-observed", code)
+                      if (origin_fault is not None and first_guard is not None and
+                              first_guard[0] == "unknown-origin" and
+                              first_guard[1] == origin_fault["phase"]):
+                          line = "CA107_ORIGIN_FAULT_V1 " + json.dumps(origin_fault, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+                          if len(line.encode("ascii")) + 1 <= 512:
+                              print(line, flush=True)
+                          else:
+                              print("REJECTED: origin diagnostic emission incomplete", flush=True)
                   except BaseException:
                       # A missing receipt grants no acceptance credit. Do not expose exceptions.
                       code = 1
