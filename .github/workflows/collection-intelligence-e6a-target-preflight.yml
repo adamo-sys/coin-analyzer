@@ -1,0 +1,313 @@
+# SOURCE ONLY — DORMANT, NOT PUBLISHED OR AUTHORIZED TO RUN.
+name: Collection Intelligence E6-A read-only target preflight
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  preflight:
+    if: ${{ github.run_attempt == 1 && github.actor == 'adamo-sys' && github.triggering_actor == 'adamo-sys' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      APPROVED_IMAGE_VERSION: 20261129.29.1
+      APPROVED_EXPIRY_EPOCH: 1798869600
+    steps:
+      - name: Read-only, no-acquisition target preflight
+        timeout-minutes: 8
+        shell: bash --noprofile --norc -e -o pipefail {0}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          # Do not emit untrusted process diagnostics as workflow commands.
+          exec 2>/dev/null
+          export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C LANG=C
+          unset PYTHONPATH PYTHONHOME LD_PRELOAD LD_LIBRARY_PATH APT_CONFIG
+          phase=entry
+          scratch=''
+          fail() { printf 'E6A_PREFLIGHT_BLOCKED phase=%s reason=%s\n' "$phase" "$1"; exit 1; }
+          trap 'rc=$?; printf "E6A_PREFLIGHT_BLOCKED phase=%s reason=command-failed line=%s rc=%s\n" "$phase" "$LINENO" "$rc"' ERR
+          [[ $EUID -ne 0 ]] || fail root
+          [[ ${GITHUB_RUN_ATTEMPT:-} == 1 && ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_ACTOR:-} == adamo-sys && ${GITHUB_TRIGGERING_ACTOR:-} == adamo-sys && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || fail invocation
+          [[ ${GITHUB_SHA:-} =~ ^[a-f0-9]{40}$ && ${GITHUB_WORKFLOW_SHA:-} == $GITHUB_SHA && ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ ]] || fail head
+          [[ ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 && ${ImageVersion:-} == $APPROVED_IMAGE_VERSION && $APPROVED_IMAGE_VERSION =~ ^[0-9]{8}\.[0-9]+\.[0-9]+$ ]] || fail image
+          [[ $APPROVED_EXPIRY_EPOCH =~ ^[0-9]{10}$ ]] || fail time-unbound
+          now=$(/usr/bin/date -u +%s); (( now <= APPROVED_EXPIRY_EPOCH - 900 )) || fail entry-expired
+          [[ $(/usr/bin/dpkg --print-architecture) == amd64 ]] || fail architecture
+          /usr/bin/grep -qx 'VERSION_ID="24.04"' /etc/os-release || fail release
+          [[ -d $RUNNER_TEMP && ! -L $RUNNER_TEMP ]] || fail scratch
+          scratch=$(/usr/bin/mktemp -d "$RUNNER_TEMP/e6a-preflight.XXXXXXXX")
+          [[ -d $scratch && ! -L $scratch ]] || fail scratch
+          ulimit -f 32768
+          printf 'E6A_ENTRY_APPROVED run=%s head=%s image=%s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$ImageVersion"
+          small() { local f=$1; shift; /usr/bin/timeout --kill-after=1s 20s "$@" >"$f" 2>&1; [[ $(/usr/bin/wc -c <"$f") -le 524288 ]] || fail output-bound; }
+          digest() { local f=$1; [[ -f $f && ! -L $f && $(/usr/bin/stat -c %s -- "$f") -le 67108864 ]] || fail file-bound; /usr/bin/sha256sum -- "$f"; }
+          phase=inventory
+          digest /var/lib/dpkg/status >"$scratch/status-before"
+          [[ $(/usr/bin/stat -c %s /var/lib/dpkg/status) -le 16777216 ]] || fail status-bound
+          /usr/bin/cp -- /var/lib/dpkg/status "$scratch/status"
+          [[ $(/usr/bin/sha256sum "$scratch/status" | /usr/bin/cut -d ' ' -f1) == $(/usr/bin/cut -d ' ' -f1 "$scratch/status-before") ]] || fail changing-status
+          small "$scratch/inventory" /usr/bin/dpkg-query -W '-f=${binary:Package}\t${Version}\t${Architecture}\t${Status}\n'
+          /usr/bin/awk -F '\t' 'NF!=4{exit 2} $4!~/^[a-z -]+$/{exit 2} $4!~/^(install|hold) ok installed$/{next} $1!~/^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$/||$2!~/^[A-Za-z0-9.+:~_-]+$/||$3!~/^[a-z0-9-]+$/{exit 2} {print}' "$scratch/inventory" >"$scratch/verified-inventory"
+          [[ $(/usr/bin/wc -l <"$scratch/inventory") -le 6000 ]] || fail inventory-bound
+          cat >"$scratch/reference" <<'REFERENCE'
+          debconf 1.5.86ubuntu1
+          gcc-14-base 14.2.0-4ubuntu2~24.04.2
+          libbz2-1.0 1.0.8-5.1ubuntu0.1
+          libc6 2.39-0ubuntu8.14
+          libcrypt1 1:4.4.36-4build1
+          libdb5.3t64 5.3.28+dfsg2-7
+          libexpat1 2.6.1-2ubuntu0.10
+          libffi8 3.4.6-1build1
+          libgcc-s1 14.2.0-4ubuntu2~24.04.2
+          liblzma5 5.6.1+really5.4.5-1ubuntu0.4
+          libncursesw6 6.4+20240113-1ubuntu2.2
+          libpython3.12-minimal 3.12.3-1ubuntu0.19
+          libpython3.12-stdlib 3.12.3-1ubuntu0.19
+          libpython3.12t64 3.12.3-1ubuntu0.19
+          libreadline8t64 8.2-4build1
+          libsqlite3-0 3.45.1-1ubuntu2.15
+          libssl3t64 3.0.13-0ubuntu3.18
+          libtinfo6 6.4+20240113-1ubuntu2.2
+          media-types 10.1.0
+          netbase 6.4
+          python3.12 3.12.3-1ubuntu0.19
+          python3.12-minimal 3.12.3-1ubuntu0.19
+          readline-common 8.2-4build1
+          tzdata 2026f-0ubuntu0.24.04.1
+          zlib1g 1:1.3.dfsg-3.1ubuntu2.3
+          REFERENCE
+          cat >"$scratch/E6A_Packages" <<'PACKAGES'
+          Package: libexpat1
+          Version: 2.6.1-2ubuntu0.10
+          Architecture: amd64
+          Filename: pool/main/e/expat/libexpat1_2.6.1-2ubuntu0.10_amd64.deb
+          Size: 103752
+          SHA256: e059cb8b504046e381a472dbe5ae781c940f9cd0f2f958dfd819490b5e6ca942
+          Depends: libc6 (>= 2.38)
+          Multi-Arch: same
+          Description: Authenticated E6-A relationship projection for simulation only
+          
+          Package: libpython3.12-minimal
+          Version: 3.12.3-1ubuntu0.19
+          Architecture: amd64
+          Filename: pool/main/p/python3.12/libpython3.12-minimal_3.12.3-1ubuntu0.19_amd64.deb
+          Size: 845298
+          SHA256: f2dbc60ff8cbc3a6b956c0b2f5c43cc5138294e3859ad435dd926bb2064b0a2f
+          Depends: libc6 (>= 2.14), libssl3t64 (>= 3.0.0)
+          Conflicts: binfmt-support (<< 1.1.2)
+          Recommends: libpython3.12-stdlib
+          Multi-Arch: same
+          Description: Authenticated E6-A relationship projection for simulation only
+          
+          Package: libpython3.12-stdlib
+          Version: 3.12.3-1ubuntu0.19
+          Architecture: amd64
+          Filename: pool/main/p/python3.12/libpython3.12-stdlib_3.12.3-1ubuntu0.19_amd64.deb
+          Size: 2072858
+          SHA256: 0c5aba8692e8c0367f0a9fa3ac47715771f078e6c82e4da1e8813fa4968958f4
+          Depends: libpython3.12-minimal (= 3.12.3-1ubuntu0.19), media-types | mime-support, netbase, tzdata, libbz2-1.0, libc6 (>= 2.38), libcrypt1 (>= 1:4.1.0), libdb5.3t64, libffi8 (>= 3.4), liblzma5 (>= 5.1.1alpha+20120614), libncursesw6 (>= 6.1), libreadline8t64 (>= 7.0~beta), libsqlite3-0 (>= 3.36.0), libtinfo6 (>= 6)
+          Breaks: libpython3.12-testsuite (<< 3.12.0-3~), python3-gdbm (<< 3.9.9-1~)
+          Replaces: libpython3.12-testsuite (<< 3.12.0-3~), python3-gdbm (<< 3.9.9-1~)
+          Multi-Arch: same
+          Description: Authenticated E6-A relationship projection for simulation only
+          
+          Package: libpython3.12t64
+          Version: 3.12.3-1ubuntu0.19
+          Architecture: amd64
+          Filename: pool/main/p/python3.12/libpython3.12t64_3.12.3-1ubuntu0.19_amd64.deb
+          Size: 2339136
+          SHA256: 263cf5743856004df02a9e1ee8ccd3f71678cb686e819017c3d0058b60bbebd8
+          Depends: libpython3.12-stdlib (= 3.12.3-1ubuntu0.19), libc6 (>= 2.38), libexpat1 (>= 2.6.1-2ubuntu0.9), zlib1g (>= 1:1.2.0)
+          Breaks: libpython3.12 (<< 3.12.3-1ubuntu0.19)
+          Replaces: libpython3.12
+          Provides: libpython3.12 (= 3.12.3-1ubuntu0.19)
+          Multi-Arch: same
+          Description: Authenticated E6-A relationship projection for simulation only
+          
+          Package: python3.12
+          Version: 3.12.3-1ubuntu0.19
+          Architecture: amd64
+          Filename: pool/main/p/python3.12/python3.12_3.12.3-1ubuntu0.19_amd64.deb
+          Size: 650714
+          SHA256: c24a9c2ad1185acaaec0850920d8c99c15180bda1d61c7f70144c3533060e5a4
+          Depends: python3.12-minimal (= 3.12.3-1ubuntu0.19), libpython3.12-stdlib (= 3.12.3-1ubuntu0.19), media-types | mime-support, tzdata
+          Breaks: python3-all (<< 3.6.5~rc1-1), python3-dev (<< 3.6.5~rc1-1), python3-venv (<< 3.6.5-2)
+          Recommends: ca-certificates
+          Multi-Arch: allowed
+          Description: Authenticated E6-A relationship projection for simulation only
+          
+          Package: python3.12-minimal
+          Version: 3.12.3-1ubuntu0.19
+          Architecture: amd64
+          Filename: pool/main/p/python3.12/python3.12-minimal_3.12.3-1ubuntu0.19_amd64.deb
+          Size: 2333698
+          SHA256: 88a2a37ce8d1d0bbf3a55728ece8c93b79542b9cbcac267a5431d766075498cd
+          Depends: libpython3.12-minimal (= 3.12.3-1ubuntu0.19), libexpat1 (>= 2.6.1-2ubuntu0.9), zlib1g (>= 1:1.2.0)
+          Pre-Depends: libc6 (>= 2.38)
+          Conflicts: binfmt-support (<< 1.1.2)
+          Recommends: python3.12
+          Multi-Arch: allowed
+          Description: Authenticated E6-A relationship projection for simulation only
+          
+          PACKAGES
+          cat >"$scratch/targets" <<'TARGETS'
+          libexpat1 2.6.1-2ubuntu0.10
+          libpython3.12-minimal 3.12.3-1ubuntu0.19
+          libpython3.12-stdlib 3.12.3-1ubuntu0.19
+          libpython3.12t64 3.12.3-1ubuntu0.19
+          python3.12 3.12.3-1ubuntu0.19
+          python3.12-minimal 3.12.3-1ubuntu0.19
+          TARGETS
+          printf '%s  %s\n' '624c1bb021b7827dcb7e428dea0c03700b4338232a63a2cef5f51d2e64c39c24' "$scratch/E6A_Packages" | /usr/bin/sha256sum -c - >/dev/null || fail projection-hash
+          printf '%s  %s\n' 'daae9d1413ce0405ce15568fc549c24071598563b1d332bb8353fdc28fc15cf1' "$scratch/reference" | /usr/bin/sha256sum -c - >/dev/null || fail reference-hash
+          printf '%s  %s\n' '306198d424b40c0b7cd30c2a70fd84535560a70feb6269df36b6d1d3805c8fd8' "$scratch/targets" | /usr/bin/sha256sum -c - >/dev/null || fail target-hash
+          # Actual reference version reconciliation, not automatic upgrades.
+          # Every target must already be installed; additional installs/downgrades fail closed.
+          : >"$scratch/expected-delta"; : >"$scratch/reference-actual"; : >"$scratch/reverse"
+          while read -r name want; do
+            actual=$(/usr/bin/awk -F '\t' -v n="$name" '$4~/^(install|hold) ok installed$/ && ($1==n || $1==n":amd64") {print $2}' "$scratch/inventory")
+            [[ $actual != *$'\n'* ]] || fail duplicate-installed-name
+            printf '%s\t%s\t%s\n' "$name" "$want" "${actual:-ABSENT}" >>"$scratch/reference-actual"
+          done <"$scratch/reference"
+          while read -r name want; do
+            actual=$(/usr/bin/awk -F '\t' -v n="$name" '$4=="install ok installed" && $3=="amd64" && ($1==n || $1==n":amd64") {print $2}' "$scratch/inventory")
+            [[ -n $actual && $actual != *$'\n'* ]] || fail target-not-installed
+            /usr/bin/dpkg --compare-versions "$actual" le "$want" || fail downgrade
+            [[ $actual == $want ]] || printf '%s\t%s\n' "$name" "$want" >>"$scratch/expected-delta"
+          done <"$scratch/targets"
+          /usr/bin/awk 'FILENAME==ARGV[1] {target[$1]=1;next} !($1 in target)&&$2!=$3 {print}' "$scratch/targets" "$scratch/reference-actual" >"$scratch/baseline-differences"
+          # Capture only relevant dependency/trigger fields; full installed status stays local.
+          small "$scratch/relationships" /usr/bin/dpkg-query -W '-f=${binary:Package}\t${Depends}\t${Pre-Depends}\t${Conflicts}\t${Breaks}\t${Replaces}\t${Provides}\t${Triggers-Awaited}\t${Triggers-Pending}\n'
+          /usr/bin/awk -F '\t' '$0~/python3[.]12|libpython3[.]12|libexpat1|libssl3t64|libpython3[.]12t64/ || $8!="" || $9!="" {print}' "$scratch/relationships" >"$scratch/reverse"
+          phase=scripts
+          : >"$scratch/scripts"
+          while read -r name want; do
+            for suffix in preinst postinst prerm postrm triggers conffiles; do
+              first="/var/lib/dpkg/info/$name.$suffix"; second="/var/lib/dpkg/info/$name:amd64.$suffix"
+              if [[ -e $first || -L $first ]]; then
+                [[ ! -e $second && ! -L $second ]] || fail duplicate-script
+                digest "$first" >>"$scratch/scripts"
+              elif [[ -e $second || -L $second ]]; then
+                digest "$second" >>"$scratch/scripts"
+              else printf 'ABSENT %s.%s\n' "$name" "$suffix" >>"$scratch/scripts"; fi
+            done
+          done <"$scratch/targets"
+          for f in /etc/python/debian_config /etc/python3.12/sitecustomize.py /etc/python3.12/sysconfig.cfg /etc/staff-group-for-usr-local /usr/share/python/debian_defaults /usr/sbin/update-binfmts /usr/sbin/ldconfig /var/lib/dpkg/triggers/Unincorp /var/lib/dpkg/triggers/File; do
+            if [[ -e $f || -L $f ]]; then digest "$f" >>"$scratch/scripts"; else printf 'ABSENT %s\n' "$f" >>"$scratch/scripts"; fi
+          done
+          hooks=0
+          for f in /usr/share/python3/runtime.d/*.rtinstall /usr/share/python3/runtime.d/*.rtremove /usr/share/python3/runtime.d/*.rtupdate; do
+            [[ -e $f || -L $f ]] || continue
+            (( ++hooks <= 64 )) || fail hook-bound
+            digest "$f" >>"$scratch/scripts"
+          done
+          # No raw script contents disclosed; independent comparison required before any provisioning.
+          phase=optional
+          cat >"$scratch/wheel-expected" <<'WHEELS'
+          openpyxl-3.1.5-py2.py3-none-any.whl 250910 5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
+          et_xmlfile-2.0.0-py3-none-any.whl 18059 7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa
+          WHEELS
+          : >"$scratch/optional"
+          optional_count=0
+          for root in /usr/lib/python3/dist-packages /usr/local/lib/python3.12/dist-packages /usr/lib/python3.12/site-packages; do
+            if [[ ! -d $root || -L $root ]]; then printf 'ROOT_ABSENT_OR_LINK %s\n' "$root" >>"$scratch/optional"; continue; fi
+            printf 'ROOT %s\n' "$root" >>"$scratch/optional"
+            for f in "$root"/openpyxl* "$root"/et_xmlfile* "$root"/lxml* "$root"/defusedxml* "$root"/numpy* "$root"/PIL* "$root"/pandas* "$root"/*.pth; do
+              [[ -e $f || -L $f ]] || continue
+              (( ++optional_count <= 128 )) || fail optional-bound
+              printf 'PRESENT %s\n' "$f" >>"$scratch/optional"
+            done
+          done
+          # Presence is not an import or qualification; no third-party paths searched by execution.
+          phase=solver
+          /usr/bin/mkdir -p "$scratch/empty" "$scratch/lists" "$scratch/cache" "$scratch/archives"
+          : >"$scratch/empty.conf"; : >"$scratch/empty.list"; : >"$scratch/empty.pref"
+          cat >"$scratch/apt.conf" <<APTCONF
+          Dir::Etc::Parts "$scratch/empty";
+          Dir::Etc::Main "$scratch/empty.conf";
+          Dir::Etc::sourcelist "$scratch/empty.list";
+          Dir::Etc::sourceparts "$scratch/empty";
+          Dir::Etc::preferences "$scratch/empty.pref";
+          Dir::Etc::preferencesparts "$scratch/empty";
+          Dir::State::status "$scratch/status";
+          Dir::State::lists "$scratch/lists";
+          Dir::State::extended_states "$scratch/empty.conf";
+          Dir::Cache::archives "$scratch/archives";
+          Dir::Cache::pkgcache "";
+          Dir::Cache::srcpkgcache "";
+          APT::Architecture "amd64";
+          APT::Architectures { "amd64"; };
+          APT::Get::Simulate "true";
+          APT::Get::Download "false";
+          APT::Install-Recommends "false";
+          APT::Install-Suggests "false";
+          Debug::NoLocking "true";
+          Acquire::Retries "0";
+          APTCONF
+          # Only six authenticated metadata records provided; no package files or remote sources.
+          args=()
+          while read -r name want; do args+=("$name:amd64=$want"); done <"$scratch/targets"
+          set +e
+          APT_CONFIG="$scratch/apt.conf" /usr/bin/timeout --kill-after=1s 60s /usr/bin/apt-get --simulate --no-download --no-remove --no-install-recommends --only-upgrade --with-source "$scratch/E6A_Packages" install "${args[@]}" >"$scratch/solver" 2>&1
+          solver_rc=$?
+          set -e
+          [[ $(/usr/bin/wc -c <"$scratch/solver") -le 262144 ]] || fail solver-bound
+          # The solver result is only a simulation. Validate Inst and Conf action identities.
+          # Any removal, extra package, wrong version, or incomplete action set is rejection.
+          set +e
+          /usr/bin/awk 'FILENAME==ARGV[1] {v[$1]=$2; next} $1=="Remv" || $1=="Purg" {bad=1} $1=="Inst" || $1=="Conf" {p=$2;sub(/:amd64$/,"",p);s=$0;sub(/^[^(]*[(]/,"",s);split(s,a," "); if(!(p in v)||a[1]!=v[p])bad=1; if($1=="Inst")i[p]++;else c[p]++} END{for(p in v)if(i[p]!=1||c[p]!=1)bad=1;exit bad}' "$scratch/expected-delta" "$scratch/solver"
+          delta_rc=$?
+          set -e
+          phase=native
+          : >"$scratch/native"
+          for f in /etc/ld.so.cache /etc/ld.so.conf /etc/ld.so.preload /etc/ld.so.conf.d/*.conf; do
+            if [[ -e $f || -L $f ]]; then digest "$f" >>"$scratch/native"; else printf 'ABSENT %s\n' "$f" >>"$scratch/native"; fi
+          done
+          [[ ! -s /etc/ld.so.preload ]] || fail preload-present
+          # Read local loader cache; -p has no rebuild effect.
+          small "$scratch/ldconfig" /usr/sbin/ldconfig -p
+          /usr/bin/awk '/^[[:space:]]+lib(m|z|expat|c|ssl|crypto|bz2|lzma|ffi|sqlite3|crypt|gcc_s|pthread|rt|dl|db-5[.]3|ncursesw|readline|tinfo|python3[.]12)[.]so[.0-9]*[[:space:]]/ && /x86-64/ {print $NF}' "$scratch/ldconfig" | /usr/bin/sort -u >"$scratch/native-paths"
+          printf '%s\n' /usr/bin/python3.12 /lib64/ld-linux-x86-64.so.2 >>"$scratch/native-paths"
+          for f in /usr/lib/python3.12/lib-dynload/_hashlib.cpython-312-x86_64-linux-gnu.so /usr/lib/python3.12/lib-dynload/_ssl.cpython-312-x86_64-linux-gnu.so /usr/lib/python3.12/lib-dynload/_bz2.cpython-312-x86_64-linux-gnu.so /usr/lib/python3.12/lib-dynload/_lzma.cpython-312-x86_64-linux-gnu.so /usr/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so /usr/lib/python3.12/lib-dynload/_decimal.cpython-312-x86_64-linux-gnu.so; do
+            if [[ -e $f ]]; then printf '%s\n' "$f" >>"$scratch/native-paths"; else printf 'ABSENT %s\n' "$f" >>"$scratch/native"; fi
+          done
+          /usr/bin/sort -u "$scratch/native-paths" >"$scratch/native-list"
+          [[ $(/usr/bin/wc -l <"$scratch/native-list") -le 64 ]] || fail loader-bound
+          while IFS= read -r path; do
+            case "$path" in /usr/bin/python3.12|/lib/*|/lib64/*|/usr/lib/*) ;; *) fail native-path ;; esac
+            [[ $path =~ ^/[A-Za-z0-9_./+-]+$ && $path != *..* ]] || fail native-path
+            resolved=$(/usr/bin/readlink -f -- "$path")
+            case "$resolved" in /usr/bin/python3.12|/lib/*|/lib64/*|/usr/lib/*) ;; *) fail native-origin ;; esac
+            [[ $resolved =~ ^/[A-Za-z0-9_./+-]+$ && $resolved != *..* ]] || fail native-origin
+            printf 'PATH %s %s\n' "$path" "$resolved" >>"$scratch/native"
+            digest "$resolved" >>"$scratch/native"
+            if ! /usr/bin/dpkg-query -S "$resolved" >>"$scratch/native" 2>/dev/null; then printf 'OWNER_UNRESOLVED %s\n' "$resolved" >>"$scratch/native"; fi
+            /usr/bin/timeout --kill-after=1s 10s /usr/bin/readelf -W -h -l -d "$resolved" | /usr/bin/awk '/Class:|Machine:|Requesting program interpreter|NEEDED|RPATH|RUNPATH|SONAME/' >>"$scratch/native"
+          done <"$scratch/native-list"
+          phase=closure
+          digest /var/lib/dpkg/status >"$scratch/status-after"
+          /usr/bin/cmp -s "$scratch/status-before" "$scratch/status-after" || fail changing-status
+          # Only fixed labels, integer sizes, SHA256 digests and base64 data reach public stdout.
+          # Decode section data inertly and check its declared raw byte count/hash during adjudication.
+          : >"$scratch/receipt"
+          raw_total=0
+          for section in verified-inventory reference-actual baseline-differences reverse expected-delta scripts wheel-expected optional solver native status-before status-after; do
+            n=$(/usr/bin/wc -c <"$scratch/$section")
+            (( raw_total+=n )) || :
+            (( raw_total <= 1048576 )) || fail receipt-raw-bound
+            h=$(/usr/bin/sha256sum "$scratch/$section" | /usr/bin/cut -d ' ' -f1)
+            [[ $h =~ ^[a-f0-9]{64}$ ]] || fail receipt-digest
+            printf 'E6A_SECTION %s %s %s\n' "$section" "$n" "$h" >>"$scratch/receipt"
+            /usr/bin/base64 -w 120 "$scratch/$section" | /usr/bin/awk '{print "E6A_DATA " $0}' >>"$scratch/receipt"
+            printf '\nE6A_END_SECTION %s\n' "$section" >>"$scratch/receipt"
+          done
+          [[ $(/usr/bin/wc -c <"$scratch/receipt") -le 2097152 ]] || fail receipt-encoded-bound
+          cat "$scratch/receipt"
+          now=$(/usr/bin/date -u +%s); (( now < APPROVED_EXPIRY_EPOCH )) || fail closure-expired
+          [[ $solver_rc -eq 0 && $delta_rc -eq 0 ]] || fail solver-or-delta
+          # Native paths are preliminary loader-cache/on-disk evidence, not actual loaded mappings.
+          # A mismatch is an unresolved qualification predicate, not a demand to upgrade it.
+          [[ ! -s "$scratch/baseline-differences" ]] || fail retained-version-reconciliation
+          ! /usr/bin/grep -q '^OWNER_UNRESOLVED ' "$scratch/native" || fail native-owner-unresolved
+          # Observation success cannot admit the runtime; independent script/advisory acceptance remains mandatory.
+          printf 'E6A_PREFLIGHT_OBSERVED inventory=present solver=no-unapproved-delta status=unchanged admission=NOT_GRANTED\n'
